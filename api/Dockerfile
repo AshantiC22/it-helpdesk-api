@@ -30,6 +30,7 @@ RUN useradd --create-home --uid 1000 appuser
 
 # root copies the code, so root owns it: appuser can run it but cannot rewrite it
 COPY app/ ./app/
+COPY tests/ ./tests/
 
 # Drop privileges last, after everything that needed root
 USER appuser
