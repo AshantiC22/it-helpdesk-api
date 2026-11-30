@@ -20,9 +20,11 @@ services:
 
   api:
     build: ./api
+          
     volumes:
-      - helpdesk:/var/lib/postgresql/data   
+      - ./api/app:/app/app:ro      
       - ./api/tests:/app/tests:ro
+      - ./db:/app/db:ro
     environment:
       DB_HOST: db
       DB_PORT: 5432

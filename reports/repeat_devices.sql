@@ -14,5 +14,5 @@ ranked AS (
     FROM counts
 )
 SELECT * FROM ranked
-WHERE ____
-ORDER BY ____;
+WHERE rnk <= 5
+ORDER BY rnk,asset_tag;

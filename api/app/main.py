@@ -589,3 +589,119 @@ def change_status(ticket_id: int, payload: StatusIn):
             detail="the ticket changed while this request was in flight; read it again and retry",
         )
     return updated
+
+# ---------- Reports ----------
+
+@app.get("/reports/workload")
+def workload_report(status: str | None = None):
+    """How many tickets each technician is carrying, including those with none.
+
+    By default this counts unresolved tickets, which is what "workload" means:
+    what someone is holding right now, not everything they have ever touched.
+    Passing status narrows it to one exact status instead.
+
+    The filter lives in the ON clause, never WHERE. In a LEFT JOIN a filter in
+    WHERE drops the unmatched rows, which would hide any technician with no
+    tickets at all.
+    """
+    if status is not None and status not in TICKET_STATUSES:
+        raise HTTPException(status_code=422, detail=f"status must be one of {TICKET_STATUSES}")
+
+    with get_connection() as conn:
+        with conn.cursor() as cur:
+            if status is None:
+                cur.execute(
+                    """
+                    SELECT p.id, p.full_name, count(t.id) AS tickets
+                    FROM people p
+                    LEFT JOIN tickets t ON t.technician_id = p.id
+                                       AND t.status NOT IN ('resolved', 'closed')
+                    WHERE p.role = 'technician'
+                    GROUP BY p.id, p.full_name
+                    ORDER BY tickets DESC, p.full_name
+                    """
+                )
+            else:
+                cur.execute(
+                    """
+                    SELECT p.id, p.full_name, count(t.id) AS tickets
+                    FROM people p
+                    LEFT JOIN tickets t ON t.technician_id = p.id
+                                       AND t.status = %s
+                    WHERE p.role = 'technician'
+                    GROUP BY p.id, p.full_name
+                    ORDER BY tickets DESC, p.full_name
+                    """,
+                    (status,),
+                )
+            return cur.fetchall()
+
+#----------resolution-time------------
+@app.get("/reports/resolution-time")
+def resolution_time_report():
+    with get_connection() as conn:
+        with conn.cursor() as cur:
+            cur.execute(
+                """
+                SELECT category,
+       priority,
+       count(*) AS tickets,
+       round(avg(EXTRACT(EPOCH FROM (resolved_at - created_at)) / 3600), 1) AS avg_hours
+FROM tickets
+WHERE resolved_at >= now() - interval '30 days'
+GROUP BY category, priority
+ORDER BY category, priority;
+                """
+
+            )
+            return cur.fetchall()
+#----------repeat-devices------------
+@app.get("/reports/repeat-devices")
+def repeated_devices():
+    with get_connection() as conn:
+        with conn.cursor() as cur:
+            cur.execute(
+                """
+                    WITH counts AS (
+                        SELECT d.asset_tag,
+                            d.type,
+                            d.building,
+                            count(t.id) AS tickets
+                            FROM devices d
+                            JOIN tickets t ON t.device_id = d.id
+                            GROUP BY d.id, d.asset_tag, d.type, d.building
+                            ),
+                            ranked AS (
+                            SELECT *,
+                            RANK() OVER (ORDER BY tickets DESC) AS rnk
+                            FROM counts
+                            )
+                            SELECT * FROM ranked
+                            WHERE rnk <= 5
+                            ORDER BY rnk,asset_tag;
+                """
+
+            )
+            return cur.fetchall()
+
+@app.get("/reports/overdue")
+def reports_overdue():
+    with get_connection() as conn:
+        with conn.cursor() as cur:
+            cur.execute(
+                """SELECT t.id,
+       t.title,
+       t.priority,
+       r.full_name                                         AS requester,
+       COALESCE(tech.full_name, 'Unassigned')              AS technician,
+        round(EXTRACT(EPOCH FROM (now() - t.due_at)) / 3600, 1) AS hours_overdue
+        FROM tickets t
+        JOIN people r         ON r.id = t.requester_id      -- every ticket has a requester
+        LEFT JOIN people tech ON tech.id = t.technician_id  -- LEFT: keep unassigned tickets
+        WHERE t.status NOT IN ('resolved', 'closed')
+        AND t.due_at < now()
+        ORDER BY hours_overdue DESC;
+                """
+            )
+            return cur.fetchall()
+
