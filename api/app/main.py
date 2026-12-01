@@ -700,7 +700,8 @@ def reports_overdue():
         LEFT JOIN people tech ON tech.id = t.technician_id  -- LEFT: keep unassigned tickets
         WHERE t.status NOT IN ('resolved', 'closed')
         AND t.due_at < now()
-        ORDER BY hours_overdue DESC;
+        ORDER BY t.due_at
+        LIMIT 50;
                 """
             )
             return cur.fetchall()

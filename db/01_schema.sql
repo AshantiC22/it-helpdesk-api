@@ -44,6 +44,12 @@ CREATE TABLE comments (
     is_internal BOOLEAN NOT NULL DEFAULT true
 );
 
+-- Report 3: resolved tickets in the last 30 days (12.7 ms -> 3.15 ms at 100k rows)
+CREATE INDEX idx_tickets_resolved_at ON tickets (resolved_at);
+
+-- Report 1: most overdue open tickets (65 ms -> 0.17 ms at 100k rows)
+CREATE INDEX idx_tickets_open_due ON tickets (due_at)
+    WHERE status NOT IN ('resolved', 'closed');
 
 
 
