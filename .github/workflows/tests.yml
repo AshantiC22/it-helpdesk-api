@@ -1,0 +1,26 @@
+name: tests
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check out the code
+        uses: actions/checkout@v4
+
+      - name: Create .env from the example
+        run: cp .env.example .env
+
+      - name: Build and start the database and API
+        run: docker compose up -d --build --wait
+
+      - name: Run the tests
+        run: docker compose exec -T api python -m pytest -v -p no:cacheprovider
+
+      - name: Show container logs if anything failed
+        if: failure()
+        run: docker compose logs
